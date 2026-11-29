@@ -22,13 +22,39 @@ workflows:
       - name: Set up code signing
         script: |
           keychain initialize
-          app-store-connect fetch-signing-files "$BUNDLE_ID" --type IOS_APP_STORE --create
           keychain add-certificates
           xcode-project use-profiles
       - name: Build IPA
-        script: xcode-project build-ipa --workspace "$XCODE_WORKSPACE" --scheme "$XCODE_SCHEME"
+        script: |
+          cat > /tmp/exportOptions.plist <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store</string>
+            <key>teamID</key><string>3SKSMUN285</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>stripSwiftSymbols</key><true/>
+            <key>uploadBitcode</key><false/>
+            <key>uploadSymbols</key><true/>
+            <key>provisioningProfiles</key>
+            <dict><key>com.dtgfsocial.app</key><string>DTGF Social App Store CM</string></dict>
+          </dict>
+          </plist>
+          PLIST
+          set -o pipefail
+          xcodebuild -workspace "$XCODE_WORKSPACE" -scheme "$XCODE_SCHEME" -configuration Release \
+            -archivePath build/App.xcarchive archive \
+            DEVELOPMENT_TEAM=3SKSMUN285 CODE_SIGN_STYLE=Manual "CODE_SIGN_IDENTITY=Apple Distribution" \
+            COMPILER_INDEX_STORE_ENABLE=NO 2>&1 | tee build_archive.log | tail -n 150
+          mkdir -p build/ios/ipa
+          xcodebuild -exportArchive -archivePath build/App.xcarchive \
+            -exportPath build/ios/ipa -exportOptionsPlist /tmp/exportOptions.plist 2>&1 | tee build_export.log | tail -n 60
+          ls -la build/ios/ipa
     artifacts:
       - build/ios/ipa/*.ipa
+      - build_archive.log
+      - build_export.log
     publishing:
       app_store_connect:
         auth: integration
