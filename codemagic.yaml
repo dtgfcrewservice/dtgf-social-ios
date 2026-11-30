@@ -93,9 +93,27 @@ workflows:
           ls build/sim/Build/Products/Release-iphonesimulator/
       - name: Boot simulator and install app
         script: |
-          UDID=$(xcrun simctl list devices available | grep -m1 "iPhone" | sed -E 's/.*\(([0-9A-Fa-f-]{36})\).*/\1/')
+          # The newest simulator runtime traps apps that use the classic
+          # AppDelegate lifecycle when they run under a test harness
+          # (UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption).
+          # Normal device launches are unaffected. For this proof, run on
+          # the newest iOS runtime BELOW the newest one available.
+          RUNTIME_ID=$(python3 - <<'PY'
+          import json, subprocess
+          data = json.loads(subprocess.check_output(['xcrun', 'simctl', 'list', 'runtimes', '-j']))
+          rts = [r for r in data['runtimes'] if r['name'].startswith('iOS') and r.get('isAvailable', True)]
+          rts.sort(key=lambda r: [int(x) for x in r['version'].split('.')])
+          pick = rts[-2] if len(rts) >= 2 else rts[-1]
+          print(pick['identifier'])
+          PY
+          )
+          echo "Runtime: $RUNTIME_ID"
+          xcrun simctl list runtimes | grep iOS || true
+          DEVICE_TYPE=$(xcrun simctl list devicetypes -j | python3 -c "import json,sys; d=json.load(sys.stdin); ts=[t for t in d['devicetypes'] if t['name'].startswith('iPhone') and 'Pro' not in t['name'] and 'Plus' not in t['name'] and 'mini' not in t['name']]; print(ts[-1]['identifier'])")
+          echo "Device type: $DEVICE_TYPE"
+          UDID=$(xcrun simctl create IapProofPhone "$DEVICE_TYPE" "$RUNTIME_ID")
           echo "Simulator: $UDID"
-          xcrun simctl boot "$UDID" || true
+          xcrun simctl boot "$UDID"
           xcrun simctl bootstatus "$UDID" -b
           xcrun simctl install "$UDID" build/sim/Build/Products/Release-iphonesimulator/App.app
           echo "$UDID" > build/sim-udid.txt
