@@ -1,0 +1,90 @@
+# DTGF Social — automated sandbox purchase proof.
+# Runs the REAL app (live site in the shell) on a simulator:
+# sign in as the demo member -> Membership -> Buy Premium Monthly with
+# Apple IAP -> complete the sandbox purchase with the sandbox tester
+# Apple ID -> the plugin verifies with the server -> page reloads with
+# Premium on. Credentials arrive as env vars from Codemagic's
+# iap_proof variable group; nothing secret lives in this file.
+appId: com.dtgfsocial.app
+env:
+  DEMO_EMAIL: ""
+  DEMO_PASSWORD: ""
+  SANDBOX_EMAIL: ""
+  SANDBOX_PASSWORD: ""
+---
+- launchApp:
+    clearState: true
+- takeScreenshot: 01-launched
+- runFlow:
+    when:
+      visible: "Log in"
+    commands:
+      - tapOn: "Log in"
+- extendedWaitUntil:
+    visible: "Welcome back"
+    timeout: 30000
+- tapOn: "Email"
+- inputText: ${DEMO_EMAIL}
+- tapOn: "Password"
+- inputText: ${DEMO_PASSWORD}
+- hideKeyboard
+- tapOn: "Log in"
+- extendedWaitUntil:
+    visible: "Membership"
+    timeout: 30000
+- takeScreenshot: 02-signed-in
+- tapOn: "Membership"
+- extendedWaitUntil:
+    visible: "Buy in the iPhone app"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      text: "Buy in the iPhone app — $3/month (Apple)"
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: 03-membership
+- tapOn: "Buy in the iPhone app — $3/month (Apple)"
+- takeScreenshot: 04-after-buy-tap
+# First sandbox purchase asks for the sandbox Apple ID.
+- runFlow:
+    when:
+      visible: "Sign in with Apple ID"
+    commands:
+      - tapOn: "Apple ID"
+      - inputText: ${SANDBOX_EMAIL}
+      - tapOn: "Password"
+      - inputText: ${SANDBOX_PASSWORD}
+      - tapOn: "Sign In"
+- extendedWaitUntil:
+    visible: "Subscribe"
+    timeout: 60000
+- takeScreenshot: 05-confirm-sheet
+- tapOn: "Subscribe"
+# Sandbox sometimes asks for the password once more after Subscribe.
+- runFlow:
+    when:
+      visible: "Apple ID Password"
+    commands:
+      - tapOn: "Password"
+      - inputText: ${SANDBOX_PASSWORD}
+      - runFlow:
+          when:
+            visible: "Subscribe"
+          commands:
+            - tapOn: "Subscribe"
+- runFlow:
+    when:
+      visible: "You're subscribed"
+    commands:
+      - tapOn: "OK"
+- runFlow:
+    when:
+      visible: "Done"
+    commands:
+      - tapOn: "Done"
+# On a confirmed grant the plugin reloads the page; Premium shows on.
+- extendedWaitUntil:
+    visible: "Premium: on"
+    timeout: 90000
+- takeScreenshot: 06-premium-on
+- assertVisible: "Premium: on"

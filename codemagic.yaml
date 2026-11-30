@@ -60,3 +60,54 @@ workflows:
       app_store_connect:
         auth: integration
         submit_to_testflight: true
+  iap-sandbox-proof:
+    name: IAP Sandbox Proof
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      groups:
+        - iap_proof
+      vars:
+        XCODE_WORKSPACE: "ios/App/App.xcworkspace"
+        XCODE_SCHEME: "App"
+      node: 20
+    scripts:
+      - name: Install dependencies
+        script: npm ci
+      - name: Capacitor sync
+        script: npx cap sync ios
+      - name: Install Maestro
+        script: |
+          java -version
+          curl -fsSL "https://get.maestro.mobile.dev" | bash
+          export PATH="$PATH:$HOME/.maestro/bin"
+          maestro --version
+      - name: Build app for simulator
+        script: |
+          set -o pipefail
+          xcodebuild -workspace "$XCODE_WORKSPACE" -scheme "$XCODE_SCHEME" \
+            -configuration Debug -sdk iphonesimulator \
+            -derivedDataPath build/sim \
+            CODE_SIGNING_ALLOWED=NO IPHONEOS_DEPLOYMENT_TARGET=15.0 \
+            COMPILER_INDEX_STORE_ENABLE=NO build 2>&1 | tail -n 60
+          ls build/sim/Build/Products/Debug-iphonesimulator/
+      - name: Boot simulator and install app
+        script: |
+          UDID=$(xcrun simctl list devices available | grep -m1 "iPhone" | sed -E 's/.*\(([0-9A-Fa-f-]{36})\).*/\1/')
+          echo "Simulator: $UDID"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" build/sim/Build/Products/Debug-iphonesimulator/App.app
+          echo "$UDID" > build/sim-udid.txt
+      - name: Run sandbox purchase proof
+        script: |
+          export PATH="$PATH:$HOME/.maestro/bin"
+          maestro test \
+            -e DEMO_EMAIL="$DEMO_EMAIL" \
+            -e DEMO_PASSWORD="$DEMO_PASSWORD" \
+            -e SANDBOX_EMAIL="$SANDBOX_EMAIL" \
+            -e SANDBOX_PASSWORD="$SANDBOX_PASSWORD" \
+            --debug-output build/maestro-debug \
+            .maestro/iap-buy.yaml
+    artifacts:
+      - build/maestro-debug/**
