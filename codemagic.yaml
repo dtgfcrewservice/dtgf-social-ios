@@ -82,6 +82,26 @@ workflows:
           python3 -m pip install --user fb-idb || python3 -m pip install --user --break-system-packages fb-idb
           export PATH="$PATH:$HOME/.local/bin"
           idb --version || true
+      - name: Patch scene manifest (proof build only)
+        script: |
+          python3 - <<'PY'
+          import plistlib
+          p = 'ios/App/App/Info.plist'
+          with open(p, 'rb') as f:
+              d = plistlib.load(f)
+          d['UIApplicationSceneManifest'] = {
+              'UIApplicationSupportsMultipleScenes': False,
+              'UISceneConfigurations': {
+                  'UIWindowSceneSessionRoleApplication': [{
+                      'UISceneConfigurationName': 'Default Configuration',
+                      'UISceneStoryboardFile': 'Main',
+                  }]
+              },
+          }
+          with open(p, 'wb') as f:
+              plistlib.dump(d, f)
+          print('scene manifest patched into', p)
+          PY
       - name: Build app for simulator
         script: |
           set -o pipefail
