@@ -24,7 +24,7 @@ import StoreKit
 /// base64 app receipt, and SK1 hands us exactly that receipt.
 @objc(DtgfIapPlugin)
 public class DtgfIapPlugin: CAPPlugin, CAPBridgedPlugin,
-    SKProductsRequestDelegate, SKPaymentTransactionObserver, SKReceiptRefreshRequestDelegate {
+    SKProductsRequestDelegate, SKPaymentTransactionObserver, SKRequestDelegate {
 
     public let identifier = "DtgfIapPlugin"
     public let jsName = "DtgfIap"
@@ -35,6 +35,7 @@ public class DtgfIapPlugin: CAPPlugin, CAPBridgedPlugin,
 
     private let verifyURL = URL(string: "https://dtgfsocial.com/api/iap/verify")!
     private var productsRequest: SKProductsRequest?
+    private var receiptRefreshRequest: SKReceiptRefreshRequest?
     private var pendingPurchaseCall: CAPPluginCall?
     private var pendingProductId: String?
     private var isRestoring = false
@@ -109,6 +110,7 @@ public class DtgfIapPlugin: CAPPlugin, CAPBridgedPlugin,
             pendingProductId = nil
         } else if request is SKReceiptRefreshRequest {
             // Receipt refresh failed: fail every waiter honestly.
+            receiptRefreshRequest = nil
             for (_, txn) in receiptWaiters {
                 finishWithAlert(txn, message: "Apple could not provide your receipt. Open Membership and tap Restore Purchases to finish setting up your membership.")
             }
@@ -174,12 +176,17 @@ public class DtgfIapPlugin: CAPPlugin, CAPBridgedPlugin,
             receiptWaiters[txn.transactionIdentifier ?? UUID().uuidString] = txn
             let refresh = SKReceiptRefreshRequest()
             refresh.delegate = self
+            // Retain the request (same pattern as productsRequest above):
+            // its delegate is weak and nothing else keeps it alive, so a
+            // local would be freed before the refresh could finish.
+            receiptRefreshRequest = refresh
             refresh.start()
         }
     }
 
     public func requestDidFinish(_ request: SKRequest) {
         guard request is SKReceiptRefreshRequest else { return }
+        receiptRefreshRequest = nil
         let waiters = receiptWaiters
         receiptWaiters.removeAll()
         if let receipt = appReceiptBase64() {
