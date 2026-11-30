@@ -40,7 +40,7 @@ window.DTGFIAP = {
 - Product IDs (fixed — App Store Connect products must match
   character-for-character; the server catalog is `GET /api/iap/products`):
   - `com.dtgfsocial.light.yearly` — $12/yr
-  - `com.dtgfsocial.light.monthly` — $1.50/mo
+  - `com.dtgfsocial.light.monthly` — $1.59/mo
   - `com.dtgfsocial.premium.yearly` — $30/yr
   - `com.dtgfsocial.premium.monthly` — $3/mo
 - The session cookie from the WebView login rides along on the verify
