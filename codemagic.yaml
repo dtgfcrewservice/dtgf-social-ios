@@ -120,7 +120,8 @@ workflows:
       - name: Run sandbox purchase proof
         script: |
           export PATH="$PATH:$HOME/.maestro/bin"
-          maestro test \
+          xcrun simctl list devices booted
+          maestro test --device "$(cat build/sim-udid.txt)" \
             -e DEMO_EMAIL="$DEMO_EMAIL" \
             -e DEMO_PASSWORD="$DEMO_PASSWORD" \
             -e SANDBOX_EMAIL="$SANDBOX_EMAIL" \
