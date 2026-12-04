@@ -131,3 +131,119 @@ workflows:
           python3 iap_proof_driver.py --udid "$UDID"
     artifacts:
       - build/proof/**
+  launch-crash-repro:
+    name: Launch Crash Repro (unpatched, iOS 27 iPad)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      vars:
+        XCODE_WORKSPACE: "ios/App/App.xcworkspace"
+        XCODE_SCHEME: "App"
+      node: 20
+    scripts:
+      - name: Install dependencies
+        script: npm ci
+      - name: Capacitor sync
+        script: npx cap sync ios
+      - name: Confirm build is UNPATCHED (no scene manifest)
+        script: |
+          python3 - <<'PY'
+          import plistlib
+          with open('ios/App/App/Info.plist', 'rb') as f:
+              d = plistlib.load(f)
+          assert 'UIApplicationSceneManifest' not in d, 'scene manifest present — this repro requires the unpatched build'
+          print('CONFIRMED: no UIApplicationSceneManifest in Info.plist (same state as rejected build 2)')
+          PY
+      - name: Install idb
+        script: |
+          brew install idb-companion
+          python3 -m pip install --user fb-idb || python3 -m pip install --user --break-system-packages fb-idb
+          export PATH="$PATH:$HOME/.local/bin"
+          idb --version || true
+      - name: Build app for simulator
+        script: |
+          set -o pipefail
+          xcodebuild -workspace "$XCODE_WORKSPACE" -scheme "$XCODE_SCHEME" \
+            -configuration Release -sdk iphonesimulator \
+            -derivedDataPath build/sim \
+            CODE_SIGNING_ALLOWED=NO IPHONEOS_DEPLOYMENT_TARGET=15.0 \
+            COMPILER_INDEX_STORE_ENABLE=NO build 2>&1 | tail -n 60
+          ls build/sim/Build/Products/Release-iphonesimulator/
+      - name: Boot NEWEST-runtime iPad simulator and install app
+        script: |
+          mkdir -p build/repro
+          python3 - <<'PY' > build/repro/sim-setup.txt
+          import json, subprocess, sys
+          def run(*args):
+              return subprocess.run(args, capture_output=True, text=True)
+          runtimes = json.loads(run('xcrun', 'simctl', 'list', 'runtimes', '-j').stdout)['runtimes']
+          ios = [r for r in runtimes if r.get('isAvailable') and r['identifier'].startswith('com.apple.CoreSimulator.SimRuntime.iOS')]
+          assert ios, 'no available iOS runtime'
+          def vkey(r):
+              return [int(x) for x in r['version'].split('.')]
+          newest = sorted(ios, key=vkey)[-1]
+          print('Newest iOS runtime:', newest['name'], newest['identifier'])
+          devices = json.loads(run('xcrun', 'simctl', 'list', 'devices', '-j').stdout)['devices']
+          udid = None
+          for d in devices.get(newest['identifier'], []):
+              if d.get('isAvailable') and 'iPad' in d['name']:
+                  udid = d['udid']; print('Using existing device:', d['name'], udid); break
+          if not udid:
+              types = json.loads(run('xcrun', 'simctl', 'list', 'devicetypes', '-j').stdout)['devicetypes']
+              ipads = [t for t in types if 'iPad' in t['name']]
+              dt = ipads[-1]
+              print('Creating device:', dt['name'], dt['identifier'])
+              out = run('xcrun', 'simctl', 'create', 'Repro iPad', dt['identifier'], newest['identifier'])
+              udid = out.stdout.strip()
+              assert udid, out.stderr
+              print('Created UDID:', udid)
+          with open('build/repro-udid.txt', 'w') as f:
+              f.write(udid)
+          PY
+          cat build/repro/sim-setup.txt
+          UDID=$(cat build/repro-udid.txt)
+          echo "Simulator: $UDID"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" build/sim/Build/Products/Release-iphonesimulator/App.app
+      - name: LAUNCH TEST — unpatched build (crash expected)
+        script: |
+          mkdir -p build/repro
+          UDID=$(cat build/repro-udid.txt)
+          export PATH="$PATH:$HOME/.local/bin"
+          set +e
+          echo "--- Path 1: normal simctl launch ---" | tee build/repro/simctl-launch.txt
+          PID=$(xcrun simctl launch --terminate-running-process "$UDID" com.dtgfsocial.app 2>>build/repro/simctl-launch.txt | awk '{print $NF}')
+          echo "simctl launch returned pid: $PID" | tee -a build/repro/simctl-launch.txt
+          sleep 6
+          if [ -n "$PID" ] && ps -p "$PID" > /dev/null 2>&1; then
+            echo "SIMCTL LAUNCH: process ALIVE after 6s" | tee -a build/repro/simctl-launch.txt
+            SIMCTL_OK=1
+          else
+            echo "SIMCTL LAUNCH: process DEAD within 6s" | tee -a build/repro/simctl-launch.txt
+            SIMCTL_OK=0
+          fi
+          xcrun simctl terminate "$UDID" com.dtgfsocial.app > /dev/null 2>&1
+          sleep 1
+          echo "--- Path 2: idb launch (test-harness channel) ---" | tee build/repro/idb-launch.txt
+          idb launch --udid "$UDID" com.dtgfsocial.app >> build/repro/idb-launch.txt 2>&1
+          IDB_RC=$?
+          echo "idb launch exit code: $IDB_RC" | tee -a build/repro/idb-launch.txt
+          sleep 5
+          if xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -q "com.dtgfsocial.app"; then
+            echo "IDB LAUNCH: app process RUNNING" | tee -a build/repro/idb-launch.txt
+            IDB_OK=1
+          else
+            echo "IDB LAUNCH: app process NOT RUNNING" | tee -a build/repro/idb-launch.txt
+            IDB_OK=0
+          fi
+          sleep 2
+          find ~/Library/Logs/DiagnosticReports -name "*.ips" -mmin -20 -exec cp {} build/repro/ \; 2>/dev/null
+          ls -la build/repro/
+          if [ "$SIMCTL_OK" = "0" ] || [ "$IDB_OK" = "0" ]; then
+            echo "REPRODUCED: unpatched (classic-lifecycle) build died at launch on the newest iPad simulator (simctl_ok=$SIMCTL_OK idb_ok=$IDB_OK)"
+            exit 1
+          fi
+          echo "NOT REPRODUCED: unpatched build survived both launch paths"
+    artifacts:
+      - build/repro/**
