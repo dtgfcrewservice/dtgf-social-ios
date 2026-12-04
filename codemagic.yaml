@@ -56,13 +56,24 @@ workflows:
                   udid = d['udid']; print('Using existing device:', d['name'], udid); break
           if not udid:
               types = json.loads(run('xcrun', 'simctl', 'list', 'devicetypes', '-j').stdout)['devicetypes']
-              ipads = [t for t in types if 'iPad' in t['name']]
-              dt = ipads[-1]
-              print('Creating device:', dt['name'], dt['identifier'])
-              out = run('xcrun', 'simctl', 'create', 'Smoke iPad', dt['identifier'], newest['identifier'])
-              udid = out.stdout.strip()
-              assert udid, out.stderr
-              print('Created UDID:', udid)
+              import re as _re, sys as _sys
+              priority = ['iPad Air 11-inch (M3)', 'iPad Air 11-inch (M4)', 'iPad Pro 11-inch (M4)', 'iPad Pro 11-inch (M5)', 'iPad Air 13-inch (M3)', 'iPad Air 13-inch (M4)', 'iPad Pro 13-inch (M4)', 'iPad Pro 13-inch (M5)', 'iPad (A16)', 'iPad mini (A17 Pro)']
+              by_name = {t['name']: t for t in types if 'iPad' in t['name']}
+              candidates = [by_name[n] for n in priority if n in by_name]
+              candidates += [t for n, t in sorted(by_name.items(), reverse=True) if t not in candidates]
+              udid = None
+              for dt in candidates:
+                  print('Trying device type:', dt['name'], dt['identifier'])
+                  out = run('xcrun', 'simctl', 'create', 'Smoke iPad', dt['identifier'], newest['identifier'])
+                  got = out.stdout.strip()
+                  if out.returncode == 0 and _re.match(r'^[0-9A-Fa-f-]{36}$', got):
+                      udid = got
+                      print('Created UDID:', udid)
+                      break
+                  print('  create failed:', (out.stderr or out.stdout).strip()[:200])
+              if not udid:
+                  print('TEST HARNESS ERROR: no iPad device type could be created under', newest['identifier'])
+                  _sys.exit(3)
           with open('build/smoke-udid.txt', 'w') as f:
               f.write(udid)
           PY
@@ -237,13 +248,24 @@ workflows:
                   udid = d['udid']; print('Using existing device:', d['name'], udid); break
           if not udid:
               types = json.loads(run('xcrun', 'simctl', 'list', 'devicetypes', '-j').stdout)['devicetypes']
-              ipads = [t for t in types if 'iPad' in t['name']]
-              dt = ipads[-1]
-              print('Creating device:', dt['name'], dt['identifier'])
-              out = run('xcrun', 'simctl', 'create', 'Repro iPad', dt['identifier'], newest['identifier'])
-              udid = out.stdout.strip()
-              assert udid, out.stderr
-              print('Created UDID:', udid)
+              import re as _re, sys as _sys
+              priority = ['iPad Air 11-inch (M3)', 'iPad Air 11-inch (M4)', 'iPad Pro 11-inch (M4)', 'iPad Pro 11-inch (M5)', 'iPad Air 13-inch (M3)', 'iPad Air 13-inch (M4)', 'iPad Pro 13-inch (M4)', 'iPad Pro 13-inch (M5)', 'iPad (A16)', 'iPad mini (A17 Pro)']
+              by_name = {t['name']: t for t in types if 'iPad' in t['name']}
+              candidates = [by_name[n] for n in priority if n in by_name]
+              candidates += [t for n, t in sorted(by_name.items(), reverse=True) if t not in candidates]
+              udid = None
+              for dt in candidates:
+                  print('Trying device type:', dt['name'], dt['identifier'])
+                  out = run('xcrun', 'simctl', 'create', 'Repro iPad', dt['identifier'], newest['identifier'])
+                  got = out.stdout.strip()
+                  if out.returncode == 0 and _re.match(r'^[0-9A-Fa-f-]{36}$', got):
+                      udid = got
+                      print('Created UDID:', udid)
+                      break
+                  print('  create failed:', (out.stderr or out.stdout).strip()[:200])
+              if not udid:
+                  print('TEST HARNESS ERROR: no iPad device type could be created under', newest['identifier'])
+                  _sys.exit(3)
           with open('build/repro-udid.txt', 'w') as f:
               f.write(udid)
           PY
