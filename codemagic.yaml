@@ -19,6 +19,72 @@ workflows:
         script: npm ci
       - name: Capacitor sync
         script: npx cap sync ios
+      - name: Launch smoke test — build for simulator
+        script: |
+          python3 - <<'PY'
+          import plistlib
+          with open('ios/App/App/Info.plist', 'rb') as f:
+              d = plistlib.load(f)
+          assert 'UIApplicationSceneManifest' in d, 'UIApplicationSceneManifest missing from Info.plist — iOS 27 kills classic-lifecycle apps at launch (Apple 2.1(a))'
+          print('Scene manifest present in Info.plist')
+          PY
+          set -o pipefail
+          xcodebuild -workspace "$XCODE_WORKSPACE" -scheme "$XCODE_SCHEME" \
+            -configuration Release -sdk iphonesimulator \
+            -derivedDataPath build/smoke-sim \
+            CODE_SIGNING_ALLOWED=NO IPHONEOS_DEPLOYMENT_TARGET=15.0 \
+            COMPILER_INDEX_STORE_ENABLE=NO build 2>&1 | tail -n 40
+          ls build/smoke-sim/Build/Products/Release-iphonesimulator/
+      - name: Launch smoke test — boot newest iPad simulator, install, launch
+        script: |
+          mkdir -p build/smoke
+          python3 - <<'PY' > build/smoke/sim-setup.txt
+          import json, subprocess
+          def run(*args):
+              return subprocess.run(args, capture_output=True, text=True)
+          runtimes = json.loads(run('xcrun', 'simctl', 'list', 'runtimes', '-j').stdout)['runtimes']
+          ios = [r for r in runtimes if r.get('isAvailable') and r['identifier'].startswith('com.apple.CoreSimulator.SimRuntime.iOS')]
+          assert ios, 'no available iOS runtime'
+          def vkey(r):
+              return [int(x) for x in r['version'].split('.')]
+          newest = sorted(ios, key=vkey)[-1]
+          print('Newest iOS runtime:', newest['name'], newest['identifier'])
+          devices = json.loads(run('xcrun', 'simctl', 'list', 'devices', '-j').stdout)['devices']
+          udid = None
+          for d in devices.get(newest['identifier'], []):
+              if d.get('isAvailable') and 'iPad' in d['name']:
+                  udid = d['udid']; print('Using existing device:', d['name'], udid); break
+          if not udid:
+              types = json.loads(run('xcrun', 'simctl', 'list', 'devicetypes', '-j').stdout)['devicetypes']
+              ipads = [t for t in types if 'iPad' in t['name']]
+              dt = ipads[-1]
+              print('Creating device:', dt['name'], dt['identifier'])
+              out = run('xcrun', 'simctl', 'create', 'Smoke iPad', dt['identifier'], newest['identifier'])
+              udid = out.stdout.strip()
+              assert udid, out.stderr
+              print('Created UDID:', udid)
+          with open('build/smoke-udid.txt', 'w') as f:
+              f.write(udid)
+          PY
+          cat build/smoke/sim-setup.txt
+          UDID=$(cat build/smoke-udid.txt)
+          echo "Simulator: $UDID"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" build/smoke-sim/Build/Products/Release-iphonesimulator/App.app
+          set +e
+          PID=$(xcrun simctl launch --terminate-running-process "$UDID" com.dtgfsocial.app 2>build/smoke/launch-stderr.txt | awk '{print $NF}')
+          echo "simctl launch returned pid: $PID" | tee build/smoke/launch.txt
+          sleep 6
+          if [ -n "$PID" ] && ps -p "$PID" > /dev/null 2>&1; then
+            echo "LAUNCH SMOKE TEST PASSED: app process alive 6s after launch (pid $PID)" | tee -a build/smoke/launch.txt
+          else
+            echo "LAUNCH SMOKE TEST FAILED: app process died at launch" | tee -a build/smoke/launch.txt
+            sleep 2
+            find ~/Library/Logs/DiagnosticReports -name "*.ips" -mmin -20 -exec cp {} build/smoke/ \; 2>/dev/null
+            ls -la build/smoke/
+            exit 1
+          fi
       - name: Set up code signing
         script: |
           keychain initialize
@@ -56,6 +122,7 @@ workflows:
       - build/ios/ipa/*.ipa
       - build_archive.log
       - build_export.log
+      - build/smoke/**
     publishing:
       app_store_connect:
         auth: integration
@@ -82,26 +149,6 @@ workflows:
           python3 -m pip install --user fb-idb || python3 -m pip install --user --break-system-packages fb-idb
           export PATH="$PATH:$HOME/.local/bin"
           idb --version || true
-      - name: Patch scene manifest (proof build only)
-        script: |
-          python3 - <<'PY'
-          import plistlib
-          p = 'ios/App/App/Info.plist'
-          with open(p, 'rb') as f:
-              d = plistlib.load(f)
-          d['UIApplicationSceneManifest'] = {
-              'UIApplicationSupportsMultipleScenes': False,
-              'UISceneConfigurations': {
-                  'UIWindowSceneSessionRoleApplication': [{
-                      'UISceneConfigurationName': 'Default Configuration',
-                      'UISceneStoryboardFile': 'Main',
-                  }]
-              },
-          }
-          with open(p, 'wb') as f:
-              plistlib.dump(d, f)
-          print('scene manifest patched into', p)
-          PY
       - name: Build app for simulator
         script: |
           set -o pipefail
