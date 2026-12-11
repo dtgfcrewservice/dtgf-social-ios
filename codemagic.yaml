@@ -47,33 +47,41 @@ workflows:
           assert ios, 'no available iOS runtime'
           def vkey(r):
               return [int(x) for x in r['version'].split('.')]
-          newest = sorted(ios, key=vkey)[-1]
-          print('Newest iOS runtime:', newest['name'], newest['identifier'])
+          # Walk runtimes newest -> oldest and use the first one that can
+          # actually host an iPad. Picking only THE newest broke build #13
+          # (Dec 10, 2026): the newest image was an iPhone-only runtime
+          # (…iOS-27-2-iPhone19-4), every iPad create failed with
+          # "Incompatible device", and the harness reported a fake
+          # "app process died at launch".
+          import re as _re, sys as _sys
           devices = json.loads(run('xcrun', 'simctl', 'list', 'devices', '-j').stdout)['devices']
+          types = json.loads(run('xcrun', 'simctl', 'list', 'devicetypes', '-j').stdout)['devicetypes']
+          priority = ['iPad Air 11-inch (M3)', 'iPad Air 11-inch (M4)', 'iPad Pro 11-inch (M4)', 'iPad Pro 11-inch (M5)', 'iPad Air 13-inch (M3)', 'iPad Air 13-inch (M4)', 'iPad Pro 13-inch (M4)', 'iPad Pro 13-inch (M5)', 'iPad (A16)', 'iPad mini (A17 Pro)']
+          by_name = {t['name']: t for t in types if 'iPad' in t['name']}
+          candidates = [by_name[n] for n in priority if n in by_name]
+          candidates += [t for n, t in sorted(by_name.items(), reverse=True) if t not in candidates]
           udid = None
-          for d in devices.get(newest['identifier'], []):
-              if d.get('isAvailable') and 'iPad' in d['name']:
-                  udid = d['udid']; print('Using existing device:', d['name'], udid); break
-          if not udid:
-              types = json.loads(run('xcrun', 'simctl', 'list', 'devicetypes', '-j').stdout)['devicetypes']
-              import re as _re, sys as _sys
-              priority = ['iPad Air 11-inch (M3)', 'iPad Air 11-inch (M4)', 'iPad Pro 11-inch (M4)', 'iPad Pro 11-inch (M5)', 'iPad Air 13-inch (M3)', 'iPad Air 13-inch (M4)', 'iPad Pro 13-inch (M4)', 'iPad Pro 13-inch (M5)', 'iPad (A16)', 'iPad mini (A17 Pro)']
-              by_name = {t['name']: t for t in types if 'iPad' in t['name']}
-              candidates = [by_name[n] for n in priority if n in by_name]
-              candidates += [t for n, t in sorted(by_name.items(), reverse=True) if t not in candidates]
-              udid = None
+          for runtime in sorted(ios, key=vkey, reverse=True):
+              rid = runtime['identifier']
+              print('Trying runtime:', runtime['name'], rid)
+              for d in devices.get(rid, []):
+                  if d.get('isAvailable') and 'iPad' in d['name']:
+                      udid = d['udid']; print('Using existing device:', d['name'], udid); break
+              if udid:
+                  break
               for dt in candidates:
-                  print('Trying device type:', dt['name'], dt['identifier'])
-                  out = run('xcrun', 'simctl', 'create', 'Smoke iPad', dt['identifier'], newest['identifier'])
+                  out = run('xcrun', 'simctl', 'create', 'Smoke iPad', dt['identifier'], rid)
                   got = out.stdout.strip()
                   if out.returncode == 0 and _re.match(r'^[0-9A-Fa-f-]{36}$', got):
                       udid = got
-                      print('Created UDID:', udid)
+                      print('Created UDID:', udid, 'under', rid)
                       break
-                  print('  create failed:', (out.stderr or out.stdout).strip()[:200])
-              if not udid:
-                  print('TEST HARNESS ERROR: no iPad device type could be created under', newest['identifier'])
-                  _sys.exit(3)
+              if udid:
+                  break
+              print('  no iPad possible under this runtime; trying the next one')
+          if not udid:
+              print('TEST HARNESS ERROR: no available iOS runtime could host an iPad')
+              _sys.exit(3)
           with open('build/smoke-udid.txt', 'w') as f:
               f.write(udid)
           PY
