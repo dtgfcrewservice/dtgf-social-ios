@@ -37,6 +37,13 @@ workflows:
           ls build/smoke-sim/Build/Products/Release-iphonesimulator/
       - name: Launch smoke test — boot newest iPad simulator, install, launch
         script: |
+          echo "=== NETWORK PROBE (host network = simulator network) ==="
+          for v in http1.1 http2 http3; do
+            for i in 1 2 3; do
+              curl -s -o /dev/null --max-time 15 -w "probe $v try$i: code=%{http_code} version=%{http_version} total=%{time_total}s\n" --$v https://dtgfsocial.com || echo "probe $v try$i: CURL FAILED rc=$?"
+            done
+          done
+          curl -s -o /dev/null --max-time 15 -w "probe example.com: code=%{http_code} version=%{http_version} total=%{time_total}s\n" https://example.com || echo "probe example.com: CURL FAILED rc=$?"
           mkdir -p build/smoke
           python3 - <<'PY' > build/smoke/sim-setup.txt
           import json, subprocess
