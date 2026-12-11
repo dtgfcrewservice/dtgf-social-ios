@@ -38,7 +38,7 @@ workflows:
       - name: Launch smoke test — boot newest iPad simulator, install, launch
         script: |
           echo "=== NETWORK PROBE (host network = simulator network) ==="
-          for host in quizzespi.tailf237e2.ts.net dtgfsocial.com; do
+          for host in 89db2200c7e337.app.lhr.life dtgfsocial.com; do
             for v in http1.1 http2; do
               for i in 1 2; do
                 curl -s -o /dev/null --max-time 15 -w "probe $host $v try$i: code=%{http_code} version=%{http_version} total=%{time_total}s\n" --$v https://$host || echo "probe $host $v try$i: CURL FAILED rc=$?"
@@ -112,12 +112,15 @@ workflows:
             xcrun simctl io "$UDID" screenshot build/smoke/launch-mid.png
             sleep 30
             xcrun simctl io "$UDID" screenshot build/smoke/launch.png
-            xcrun simctl openurl "$UDID" https://quizzespi.tailf237e2.ts.net || true
+            xcrun simctl openurl "$UDID" https://89db2200c7e337.app.lhr.life || true
             sleep 8
             xcrun simctl io "$UDID" screenshot build/smoke/safari.png
             xcrun simctl openurl "$UDID" https://example.com || true
             sleep 6
             xcrun simctl io "$UDID" screenshot build/smoke/example.png
+            xcrun simctl openurl "$UDID" https://en.wikipedia.org/wiki/Cat || true
+            sleep 8
+            xcrun simctl io "$UDID" screenshot build/smoke/wiki.png
             xcrun simctl terminate "$UDID" com.apple.mobilesafari || true
             xcrun simctl launch "$UDID" com.apple.Preferences >/dev/null 2>&1 || true
             sleep 4
@@ -184,7 +187,7 @@ workflows:
           # fault. The build fails only if the app's FINAL shot is blank.
           import os
           final_share = None
-          for name in ('launch-early.png', 'launch-mid.png', 'launch.png', 'safari.png', 'example.png', 'settings.png'):
+          for name in ('launch-early.png', 'launch-mid.png', 'launch.png', 'safari.png', 'example.png', 'wiki.png', 'settings.png'):
               p = 'build/smoke/' + name
               if not os.path.exists(p):
                   print(f'{name}: missing')
