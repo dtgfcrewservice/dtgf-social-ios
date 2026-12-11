@@ -38,9 +38,11 @@ workflows:
       - name: Launch smoke test — boot newest iPad simulator, install, launch
         script: |
           echo "=== NETWORK PROBE (host network = simulator network) ==="
-          for v in http1.1 http2 http3; do
-            for i in 1 2 3; do
-              curl -s -o /dev/null --max-time 15 -w "probe $v try$i: code=%{http_code} version=%{http_version} total=%{time_total}s\n" --$v https://dtgfsocial.com || echo "probe $v try$i: CURL FAILED rc=$?"
+          for host in quizzespi.tailf237e2.ts.net dtgfsocial.com; do
+            for v in http1.1 http2; do
+              for i in 1 2; do
+                curl -s -o /dev/null --max-time 15 -w "probe $host $v try$i: code=%{http_code} version=%{http_version} total=%{time_total}s\n" --$v https://$host || echo "probe $host $v try$i: CURL FAILED rc=$?"
+              done
             done
           done
           curl -s -o /dev/null --max-time 15 -w "probe example.com: code=%{http_code} version=%{http_version} total=%{time_total}s\n" https://example.com || echo "probe example.com: CURL FAILED rc=$?"
@@ -110,7 +112,7 @@ workflows:
             xcrun simctl io "$UDID" screenshot build/smoke/launch-mid.png
             sleep 30
             xcrun simctl io "$UDID" screenshot build/smoke/launch.png
-            xcrun simctl openurl "$UDID" https://dtgfsocial.com || true
+            xcrun simctl openurl "$UDID" https://quizzespi.tailf237e2.ts.net || true
             sleep 8
             xcrun simctl io "$UDID" screenshot build/smoke/safari.png
             xcrun simctl openurl "$UDID" https://example.com || true
