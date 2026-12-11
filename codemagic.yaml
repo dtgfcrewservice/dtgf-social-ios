@@ -90,7 +90,14 @@ workflows:
           if [ -n "$PID" ] && ps -p "$PID" > /dev/null 2>&1; then
             echo "LAUNCH SMOKE TEST PASSED: app process alive 6s after launch (pid $PID)" | tee -a build/smoke/launch.txt
             sleep 5
+            xcrun simctl io "$UDID" screenshot build/smoke/launch-early.png
+            sleep 20
+            xcrun simctl io "$UDID" screenshot build/smoke/launch-mid.png
+            sleep 30
             xcrun simctl io "$UDID" screenshot build/smoke/launch.png
+            xcrun simctl openurl "$UDID" https://dtgfsocial.com || true
+            sleep 8
+            xcrun simctl io "$UDID" screenshot build/smoke/safari.png
             python3 - <<'PY'
           import struct, sys, zlib
           # Blank-page guard (Dec 10, 2026 — build 4 was rejected under
@@ -100,54 +107,69 @@ workflows:
           # color covers >98.5% of the screen: that is a blank launch,
           # whatever the process state says. A real page — the live site
           # or the shell's branded error/retry page — always passes.
-          data = open('build/smoke/launch.png', 'rb').read()
-          assert data[:8] == b'\x89PNG\r\n\x1a\n', 'not a PNG'
-          pos, idat, w, h, depth, ctype = 8, b'', 0, 0, 0, 0
-          while pos < len(data):
-              ln, typ = struct.unpack('>I4s', data[pos:pos + 8]); pos += 8
-              chunk = data[pos:pos + ln]; pos += ln + 4
-              if typ == b'IHDR':
-                  w, h, depth, ctype = struct.unpack('>IIBB', chunk[:10])
-              elif typ == b'IDAT':
-                  idat += chunk
-              elif typ == b'IEND':
-                  break
-          assert depth == 8 and ctype in (2, 6), f'unexpected PNG depth={depth} ctype={ctype}'
-          bpp = 4 if ctype == 6 else 3
-          raw = zlib.decompress(idat)
-          stride = w * bpp
-          counts, total, prev = {}, 0, bytearray(stride)
-          off = 0
-          for y in range(h):
-              filt = raw[off]; off += 1
-              line = bytearray(raw[off:off + stride]); off += stride
-              if filt == 1:
-                  for i in range(bpp, stride): line[i] = (line[i] + line[i - bpp]) & 0xFF
-              elif filt == 2:
-                  for i in range(stride): line[i] = (line[i] + prev[i]) & 0xFF
-              elif filt == 3:
-                  for i in range(stride):
-                      a = line[i - bpp] if i >= bpp else 0
-                      line[i] = (line[i] + ((a + prev[i]) >> 1)) & 0xFF
-              elif filt == 4:
-                  for i in range(stride):
-                      a = line[i - bpp] if i >= bpp else 0
-                      b = prev[i]
-                      c = prev[i - bpp] if i >= bpp else 0
-                      p = a + b - c
-                      pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
-                      pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
-                      line[i] = (line[i] + pr) & 0xFF
-              if y % 7 == 0:
-                  for x in range(0, w, 7):
-                      px = tuple(line[x * bpp:x * bpp + 3])
-                      counts[px] = counts.get(px, 0) + 1
-                      total += 1
-              prev = line
-          top_color, top_n = max(counts.items(), key=lambda kv: kv[1])
-          share = top_n / total
-          print(f'screenshot {w}x{h}: dominant color {top_color} covers {share:.1%} of samples')
-          if share > 0.985:
+          def dominant_share(path):
+              data = open(path, 'rb').read()
+              assert data[:8] == b'\x89PNG\r\n\x1a\n', 'not a PNG'
+              pos, idat, w, h, depth, ctype = 8, b'', 0, 0, 0, 0
+              while pos < len(data):
+                  ln, typ = struct.unpack('>I4s', data[pos:pos + 8]); pos += 8
+                  chunk = data[pos:pos + ln]; pos += ln + 4
+                  if typ == b'IHDR':
+                      w, h, depth, ctype = struct.unpack('>IIBB', chunk[:10])
+                  elif typ == b'IDAT':
+                      idat += chunk
+                  elif typ == b'IEND':
+                      break
+              assert depth == 8 and ctype in (2, 6), f'unexpected PNG depth={depth} ctype={ctype}'
+              bpp = 4 if ctype == 6 else 3
+              raw = zlib.decompress(idat)
+              stride = w * bpp
+              counts, total, prev = {}, 0, bytearray(stride)
+              off = 0
+              for y in range(h):
+                  filt = raw[off]; off += 1
+                  line = bytearray(raw[off:off + stride]); off += stride
+                  if filt == 1:
+                      for i in range(bpp, stride): line[i] = (line[i] + line[i - bpp]) & 0xFF
+                  elif filt == 2:
+                      for i in range(stride): line[i] = (line[i] + prev[i]) & 0xFF
+                  elif filt == 3:
+                      for i in range(stride):
+                          a = line[i - bpp] if i >= bpp else 0
+                          line[i] = (line[i] + ((a + prev[i]) >> 1)) & 0xFF
+                  elif filt == 4:
+                      for i in range(stride):
+                          a = line[i - bpp] if i >= bpp else 0
+                          b = prev[i]
+                          c = prev[i - bpp] if i >= bpp else 0
+                          p = a + b - c
+                          pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                          pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
+                          line[i] = (line[i] + pr) & 0xFF
+                  if y % 7 == 0:
+                      for x in range(0, w, 7):
+                          px = tuple(line[x * bpp:x * bpp + 3])
+                          counts[px] = counts.get(px, 0) + 1
+                          total += 1
+                  prev = line
+              top_color, top_n = max(counts.items(), key=lambda kv: kv[1])
+              return w, h, top_color, top_n / total
+          # Diagnostic series (Dec 10, 2026): app at ~11s / ~31s / ~61s,
+          # then the same site in the simulator's Safari. Splits a slow
+          # load from a never-load, and a shell fault from a site/network
+          # fault. The build fails only if the app's FINAL shot is blank.
+          import os
+          final_share = None
+          for name in ('launch-early.png', 'launch-mid.png', 'launch.png', 'safari.png'):
+              p = 'build/smoke/' + name
+              if not os.path.exists(p):
+                  print(f'{name}: missing')
+                  continue
+              w, h, color, share = dominant_share(p)
+              print(f'{name}: {w}x{h} dominant color {color} covers {share:.1%}')
+              if name == 'launch.png':
+                  final_share = share
+          if final_share is None or final_share > 0.985:
               print('LAUNCH SMOKE TEST FAILED: the app launched to a BLANK page')
               sys.exit(1)
           print('LAUNCH SMOKE TEST PASSED: the launched screen has real content (not blank)')
