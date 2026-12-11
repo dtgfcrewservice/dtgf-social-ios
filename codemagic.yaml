@@ -106,6 +106,13 @@ workflows:
             xcrun simctl openurl "$UDID" https://dtgfsocial.com || true
             sleep 8
             xcrun simctl io "$UDID" screenshot build/smoke/safari.png
+            xcrun simctl openurl "$UDID" https://example.com || true
+            sleep 6
+            xcrun simctl io "$UDID" screenshot build/smoke/example.png
+            xcrun simctl terminate "$UDID" com.apple.mobilesafari || true
+            xcrun simctl launch "$UDID" com.apple.Preferences >/dev/null 2>&1 || true
+            sleep 4
+            xcrun simctl io "$UDID" screenshot build/smoke/settings.png
             python3 - <<'PY'
           import struct, sys, zlib
           # Blank-page guard (Dec 10, 2026 — build 4 was rejected under
@@ -168,7 +175,7 @@ workflows:
           # fault. The build fails only if the app's FINAL shot is blank.
           import os
           final_share = None
-          for name in ('launch-early.png', 'launch-mid.png', 'launch.png', 'safari.png'):
+          for name in ('launch-early.png', 'launch-mid.png', 'launch.png', 'safari.png', 'example.png', 'settings.png'):
               p = 'build/smoke/' + name
               if not os.path.exists(p):
                   print(f'{name}: missing')
