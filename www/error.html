@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>DTGF Social</title>
+<style>
+  body { margin:0; background:#000; color:#fff; font-family:-apple-system, system-ui, sans-serif;
+         display:flex; align-items:center; justify-content:center; min-height:100vh; text-align:center; }
+  .mark { font-size:44px; }
+  p { color:#bbb; max-width:300px; line-height:1.5; margin:12px auto; }
+  button { background:#fff; color:#000; border:0; border-radius:999px; padding:14px 34px;
+           font-size:17px; font-weight:600; margin-top:10px; }
+  .spin { width:26px; height:26px; margin:18px auto 0; border-radius:50%;
+          border:3px solid #333; border-top-color:#fff; animation:s 0.9s linear infinite; }
+  @keyframes s { to { transform:rotate(360deg); } }
+</style>
+</head>
+<body>
+  <div>
+    <div class="mark">👑</div>
+    <h1>DTGF Social</h1>
+    <p id="msg">Connecting to your people…</p>
+    <div class="spin" id="spin"></div>
+    <p><button id="retry" type="button">Retry</button></p>
+  </div>
+<script>
+  // This page is the shell's errorPath: Capacitor shows it when the live
+  // site cannot be loaded (Guideline 2.1(a) fix, Dec 10, 2026 — build 4
+  // was rejected for launching to a blank page). It must NEVER sit blank:
+  // it keeps retrying the real site on its own, and the button retries
+  // on demand. Self-contained on purpose — it has to render with zero
+  // network.
+  var TARGET = 'https://dtgfsocial.com';
+  var tries = 0;
+  function go() {
+    tries++;
+    document.getElementById('msg').textContent =
+      tries > 1 ? 'Still reaching DTGF Social — retrying…' : 'Connecting to your people…';
+    window.location.replace(TARGET);
+  }
+  document.getElementById('retry').addEventListener('click', go);
+  setTimeout(go, 2500);
+  setInterval(function () {
+    document.getElementById('msg').textContent =
+      'The connection is taking a while. Check your signal, or tap Retry.';
+  }, 12000);
+</script>
+</body>
+</html>
