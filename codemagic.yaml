@@ -318,11 +318,11 @@ workflows:
         script: |
           set -o pipefail
           xcodebuild -workspace "$XCODE_WORKSPACE" -scheme "$XCODE_SCHEME" \
-            -configuration Release -sdk iphonesimulator \
+            -configuration Debug -sdk iphonesimulator \
             -derivedDataPath build/sim \
             CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES IPHONEOS_DEPLOYMENT_TARGET=15.0 \
             COMPILER_INDEX_STORE_ENABLE=NO build 2>&1 | tail -n 60
-          ls build/sim/Build/Products/Release-iphonesimulator/
+          ls build/sim/Build/Products/Debug-iphonesimulator/
       - name: Boot simulator and install app
         script: |
           xcodebuild -version
@@ -357,13 +357,13 @@ workflows:
           echo "Simulator: $UDID"
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b
-          xcrun simctl install "$UDID" build/sim/Build/Products/Release-iphonesimulator/App.app
+          xcrun simctl install "$UDID" build/sim/Build/Products/Debug-iphonesimulator/App.app
           echo "$UDID" > build/sim-udid.txt
       - name: App console capture
         script: |
           UDID=$(cat build/sim-udid.txt)
           echo "=== bundled capacitor.config.json ==="
-          cat build/sim/Build/Products/Release-iphonesimulator/App.app/capacitor.config.json || echo "NOT IN BUNDLE"
+          cat build/sim/Build/Products/Debug-iphonesimulator/App.app/capacitor.config.json || echo "NOT IN BUNDLE"
           echo "=== app log stream (25s) ==="
           xcrun simctl launch --terminate-running-process "$UDID" com.dtgfsocial.app || true
           sleep 20
