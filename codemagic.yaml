@@ -312,6 +312,15 @@ workflows:
       - name: Boot simulator and install app
         script: |
           xcodebuild -version
+          echo "=== NET DIAG (host) ==="
+          env | grep -i proxy || echo "no proxy env"
+          scutil --proxy || true
+          dig +short dtgfsocial.com || true
+          dig +short HTTPS dtgfsocial.com || true
+          curl -s -o /dev/null --max-time 15 -w "host curl dtgfsocial: code=%{http_code} total=%{time_total}s\n" https://dtgfsocial.com || echo "host curl dtgfsocial FAILED rc=$?"
+          curl -s -o /dev/null --max-time 15 --noproxy '*' -w "host curl noproxy dtgfsocial: code=%{http_code} total=%{time_total}s\n" https://dtgfsocial.com || echo "host curl noproxy dtgfsocial FAILED rc=$?"
+          curl -s -o /dev/null --max-time 15 -w "host curl example: code=%{http_code} total=%{time_total}s\n" https://example.com || echo "host curl example FAILED rc=$?"
+          echo "=== END NET DIAG ===" 
           UDID=$(python3 - <<'PY'
           import json, subprocess, sys
           def run(*a):
