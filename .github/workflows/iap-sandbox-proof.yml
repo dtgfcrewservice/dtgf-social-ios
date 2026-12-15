@@ -62,8 +62,12 @@ jobs:
           brew trust facebook/fb || true
           brew install idb-companion
           python3 -m pip install --user fb-idb || python3 -m pip install --user --break-system-packages fb-idb
+          USERBIN="$(python3 -m site --user-base)/bin"
+          echo "fb-idb user bin: $USERBIN"
+          ls "$USERBIN" | grep -x idb || true
+          echo "$USERBIN" >> "$GITHUB_PATH"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          export PATH="$PATH:$HOME/.local/bin"
+          export PATH="$PATH:$USERBIN:$HOME/.local/bin"
           idb --version || true
 
       - name: Build app for simulator
@@ -87,7 +91,8 @@ jobs:
 
       - name: Run proof driver
         run: |
-          export PATH="$PATH:$HOME/.local/bin"
+          export PATH="$PATH:$HOME/.local/bin:$(python3 -m site --user-base)/bin"
+          command -v idb
           UDID=$(cat build/sim-udid.txt)
           # Normal launch (like a real phone), never a test-harness launch.
           xcrun simctl launch --terminate-running-process "$UDID" com.dtgfsocial.app
