@@ -45,6 +45,17 @@ jobs:
       - name: Capacitor sync
         run: npx cap sync ios
 
+      - name: Select newest Xcode
+        run: |
+          ls /Applications | grep -i xcode || true
+          NEWEST=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$NEWEST" ]; then
+            echo "Selecting $NEWEST"
+            sudo xcode-select -s "$NEWEST/Contents/Developer"
+          fi
+          xcodebuild -version
+          xcrun simctl list runtimes | grep -i ios || true
+
       - name: Install idb
         run: |
           brew tap facebook/fb || true
