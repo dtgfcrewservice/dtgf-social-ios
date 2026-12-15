@@ -367,7 +367,7 @@ workflows:
           echo "=== app log stream (25s) ==="
           xcrun simctl launch --terminate-running-process "$UDID" com.dtgfsocial.app || true
           sleep 20
-          xcrun simctl spawn "$UDID" log show --last 3m --style compact --predicate 'process == "App"' | tail -60 || true
+          xcrun simctl spawn "$UDID" log show --last 3m --style compact 2>/dev/null | grep -iE "webkit|webcontent|gpu process|crash|dtgfsocial|wikipedia|capacitor" | tail -60 || true
           echo "=== end log stream ==="
       - name: Run sandbox purchase proof
         script: |
