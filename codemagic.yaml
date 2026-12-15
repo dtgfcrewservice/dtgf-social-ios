@@ -364,11 +364,13 @@ workflows:
           UDID=$(cat build/sim-udid.txt)
           echo "=== bundled capacitor.config.json ==="
           cat build/sim/Build/Products/Debug-iphonesimulator/App.app/capacitor.config.json || echo "NOT IN BUNDLE"
-          echo "=== app log stream (25s) ==="
-          xcrun simctl launch --terminate-running-process "$UDID" com.dtgfsocial.app || true
-          sleep 20
-          xcrun simctl spawn "$UDID" log show --last 3m --style compact 2>/dev/null | grep -iE "webkit|webcontent|gpu process|crash|dtgfsocial|wikipedia|capacitor" | tail -60 || true
-          echo "=== end log stream ==="
+          echo "=== app console (stdout/stderr, 25s) ==="
+          xcrun simctl terminate "$UDID" com.dtgfsocial.app || true
+          ( xcrun simctl launch --console-pty "$UDID" com.dtgfsocial.app > build/app-console.txt 2>&1 & echo $! > build/console-pid.txt )
+          sleep 25
+          kill "$(cat build/console-pid.txt)" 2>/dev/null || true
+          cat build/app-console.txt || echo "no console output captured"
+          echo "=== end app console ==="
       - name: Run sandbox purchase proof
         script: |
           export PATH="$PATH:$HOME/.local/bin"
