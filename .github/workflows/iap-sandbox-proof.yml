@@ -48,6 +48,7 @@ jobs:
       - name: Install idb
         run: |
           brew tap facebook/fb || true
+          brew trust facebook/fb || true
           brew install idb-companion
           python3 -m pip install --user fb-idb || python3 -m pip install --user --break-system-packages fb-idb
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
