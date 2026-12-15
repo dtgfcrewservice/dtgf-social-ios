@@ -17,13 +17,22 @@ on:
         options:
           - purchase
           - restore
+      runner:
+        description: "runner label (capacity fallback)"
+        required: true
+        default: "macos-15"
+        type: choice
+        options:
+          - macos-15
+          - macos-26
+          - macos-14
 
 permissions:
   contents: read
 
 jobs:
   proof:
-    runs-on: macos-15
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 55
     env:
       XCODE_WORKSPACE: "ios/App/App.xcworkspace"
