@@ -359,6 +359,15 @@ workflows:
           xcrun simctl bootstatus "$UDID" -b
           xcrun simctl install "$UDID" build/sim/Build/Products/Release-iphonesimulator/App.app
           echo "$UDID" > build/sim-udid.txt
+      - name: App console capture
+        script: |
+          UDID=$(cat build/sim-udid.txt)
+          echo "=== bundled capacitor.config.json ==="
+          cat build/sim/Build/Products/Release-iphonesimulator/App.app/capacitor.config.json || echo "NOT IN BUNDLE"
+          echo "=== app log stream (25s) ==="
+          xcrun simctl launch --terminate-running-process "$UDID" com.dtgfsocial.app || true
+          timeout 25 xcrun simctl spawn "$UDID" log stream --style compact --predicate 'process == "App" OR subsystem CONTAINS "capacitor" OR subsystem CONTAINS "webkit"' 2>/dev/null | head -80 || true
+          echo "=== end log stream ==="
       - name: Run sandbox purchase proof
         script: |
           export PATH="$PATH:$HOME/.local/bin"
