@@ -369,6 +369,7 @@ workflows:
           ( xcrun simctl launch --console-pty "$UDID" com.dtgfsocial.app > build/app-console.txt 2>&1 & echo $! > build/console-pid.txt )
           sleep 25
           kill "$(cat build/console-pid.txt)" 2>/dev/null || true
+          mkdir -p build/proof && cp build/app-console.txt build/proof/app-console.txt || true
           cat build/app-console.txt || echo "no console output captured"
           echo "=== end app console ==="
       - name: Run sandbox purchase proof
