@@ -281,8 +281,10 @@ workflows:
       # networks (zero origin requests; builds 7-10, Dec 15 2026), while
       # the Dec 11 success ran an older runtime. h3/ECH/IPv6 zone flips
       # did not cure it. The proof needs a working network stack, not
-      # the newest OS.
-      xcode: 16.4
+      # the newest OS. (Dec 15 evening: WebContent process terminates
+      # ~1s after launch on 16.4/iOS 17.5 — trying newest stack with
+      # console capture to see if it survives there.)
+      xcode: latest
       groups:
         - iap_proof
       vars:
@@ -344,8 +346,8 @@ workflows:
           devices = json.loads(run('xcrun','simctl','list','devices','-j').stdout)['devices']
           def vkey(r):
               return [int(x) for x in r['version'].split('.')]
-          # OLDEST runtime first — see environment.xcode note above.
-          for runtime in sorted(ios, key=vkey):
+          # NEWEST runtime first — WebContent died on oldest; see note.
+          for runtime in sorted(ios, key=vkey, reverse=True):
               for d in devices.get(runtime['identifier'], []):
                   if d.get('isAvailable') and 'iPad' in d['name']:
                       print(d['udid'])
@@ -370,6 +372,8 @@ workflows:
           sleep 25
           kill "$(cat build/console-pid.txt)" 2>/dev/null || true
           mkdir -p build/proof && cp build/app-console.txt build/proof/app-console.txt || true
+          find ~/Library/Logs/DiagnosticReports -name "*.ips" -mmin -30 -exec cp {} build/proof/ \; 2>/dev/null || true
+          ls build/proof/
           cat build/app-console.txt || echo "no console output captured"
           echo "=== end app console ==="
       - name: Run sandbox purchase proof
