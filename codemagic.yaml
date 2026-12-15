@@ -345,6 +345,16 @@ workflows:
           xcrun simctl bootstatus "$UDID" -b
           xcrun simctl install "$UDID" build/sim/Build/Products/Release-iphonesimulator/App.app
           echo "$UDID" > build/sim-udid.txt
+      - name: Sim network discriminator (Safari)
+        script: |
+          UDID=$(cat build/sim-udid.txt)
+          mkdir -p build/proof
+          for site in example.com dtgfsocial.com; do
+            xcrun simctl openurl "$UDID" "https://$site" || true
+            sleep 12
+            xcrun simctl io "$UDID" screenshot "build/proof/safari-$site.png" || true
+            echo "shot safari-$site done"
+          done
       - name: Run sandbox purchase proof
         script: |
           export PATH="$PATH:$HOME/.local/bin"
