@@ -276,6 +276,13 @@ workflows:
     instance_type: mac_mini_m2
     max_build_duration: 60
     environment:
+      # Pin an older Xcode: on the newest simulator OS (iOS 27-era) the
+      # WKWebView load of dtgfsocial.com hangs forever from datacenter
+      # networks (zero origin requests; builds 7-10, Dec 15 2026), while
+      # the Dec 11 success ran an older runtime. h3/ECH/IPv6 zone flips
+      # did not cure it. The proof needs a working network stack, not
+      # the newest OS.
+      xcode: 16.4
       groups:
         - iap_proof
       vars:
@@ -304,7 +311,26 @@ workflows:
           ls build/sim/Build/Products/Release-iphonesimulator/
       - name: Boot simulator and install app
         script: |
-          UDID=$(xcrun simctl list devices available | grep -m1 "iPhone" | sed -E 's/.*\(([0-9A-Fa-f-]{36})\).*/\1/')
+          xcodebuild -version
+          UDID=$(python3 - <<'PY'
+          import json, subprocess, sys
+          def run(*a):
+              return subprocess.run(a, capture_output=True, text=True)
+          runtimes = json.loads(run('xcrun','simctl','list','runtimes','-j').stdout)['runtimes']
+          ios = [r for r in runtimes if r.get('isAvailable') and r['identifier'].startswith('com.apple.CoreSimulator.SimRuntime.iOS')]
+          devices = json.loads(run('xcrun','simctl','list','devices','-j').stdout)['devices']
+          def vkey(r):
+              return [int(x) for x in r['version'].split('.')]
+          # OLDEST runtime first — see environment.xcode note above.
+          for runtime in sorted(ios, key=vkey):
+              for d in devices.get(runtime['identifier'], []):
+                  if d.get('isAvailable') and 'iPhone' in d['name']:
+                      print(d['udid'])
+                      print('RUNTIME:', runtime['name'], d['name'], file=sys.stderr)
+                      sys.exit(0)
+          sys.exit(1)
+          PY
+          )
           echo "Simulator: $UDID"
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b
