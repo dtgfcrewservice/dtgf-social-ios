@@ -26,6 +26,11 @@ on:
           - macos-15
           - macos-26
           - macos-14
+      server_url:
+        description: "server.url override (blank = production dtgfsocial.com)"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
@@ -50,6 +55,20 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Point shell at tunnel origin (diagnostic runs only)
+        if: ${{ inputs.server_url != '' }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          p = 'capacitor.config.json'
+          d = json.load(open(p))
+          d['server']['url'] = os.environ['SERVER_URL_OVERRIDE']
+          json.dump(d, open(p, 'w'))
+          print('server.url ->', d['server']['url'])
+          PY
+        env:
+          SERVER_URL_OVERRIDE: ${{ inputs.server_url }}
 
       - name: Capacitor sync
         run: npx cap sync ios
