@@ -347,7 +347,7 @@ workflows:
           # OLDEST runtime first — see environment.xcode note above.
           for runtime in sorted(ios, key=vkey):
               for d in devices.get(runtime['identifier'], []):
-                  if d.get('isAvailable') and 'iPhone' in d['name']:
+                  if d.get('isAvailable') and 'iPad' in d['name']:
                       print(d['udid'])
                       print('RUNTIME:', runtime['name'], d['name'], file=sys.stderr)
                       sys.exit(0)
@@ -366,7 +366,8 @@ workflows:
           cat build/sim/Build/Products/Release-iphonesimulator/App.app/capacitor.config.json || echo "NOT IN BUNDLE"
           echo "=== app log stream (25s) ==="
           xcrun simctl launch --terminate-running-process "$UDID" com.dtgfsocial.app || true
-          timeout 25 xcrun simctl spawn "$UDID" log stream --style compact --predicate 'process == "App" OR subsystem CONTAINS "capacitor" OR subsystem CONTAINS "webkit"' 2>/dev/null | head -80 || true
+          sleep 20
+          xcrun simctl spawn "$UDID" log show --last 3m --style compact --predicate 'process == "App"' | tail -60 || true
           echo "=== end log stream ==="
       - name: Run sandbox purchase proof
         script: |
