@@ -302,7 +302,7 @@ workflows:
           python3 - <<'PY'
           import json
           c = json.load(open('capacitor.config.json'))
-          c['server']['url'] = 'https://dtgfcrewservice.com'
+          c['server']['url'] = 'https://4cedb10a1cb954.app.lhr.life'
           json.dump(c, open('capacitor.config.json','w'), indent=2)
           print('server.url ->', c['server']['url'])
           PY
