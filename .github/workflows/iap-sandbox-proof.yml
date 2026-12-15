@@ -1,0 +1,95 @@
+name: IAP Sandbox Proof
+
+# Mirrors the Codemagic "iap-sandbox-proof" workflow so the sandbox
+# purchase / restore proof can be dispatched from the API/CLI.
+# mode=purchase: fresh sandbox buy of Premium Monthly by @iaptest.
+# mode=restore:  fresh install, grant wiped server-side beforehand,
+#                Restore Purchases must re-grant (Premium: on).
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "purchase or restore"
+        required: true
+        default: "purchase"
+        type: choice
+        options:
+          - purchase
+          - restore
+
+permissions:
+  contents: read
+
+jobs:
+  proof:
+    runs-on: macos-15
+    timeout-minutes: 55
+    env:
+      XCODE_WORKSPACE: "ios/App/App.xcworkspace"
+      XCODE_SCHEME: "App"
+      DEMO_EMAIL: ${{ secrets.DEMO_EMAIL }}
+      DEMO_PASSWORD: ${{ secrets.DEMO_PASSWORD }}
+      SANDBOX_EMAIL: ${{ secrets.SANDBOX_EMAIL }}
+      SANDBOX_PASSWORD: ${{ secrets.SANDBOX_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Capacitor sync
+        run: npx cap sync ios
+
+      - name: Install idb
+        run: |
+          brew tap facebook/fb || true
+          brew install idb-companion
+          python3 -m pip install --user fb-idb || python3 -m pip install --user --break-system-packages fb-idb
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          export PATH="$PATH:$HOME/.local/bin"
+          idb --version || true
+
+      - name: Build app for simulator
+        run: |
+          set -o pipefail
+          xcodebuild -workspace "$XCODE_WORKSPACE" -scheme "$XCODE_SCHEME" \
+            -configuration Release -sdk iphonesimulator \
+            -derivedDataPath build/sim \
+            CODE_SIGNING_ALLOWED=NO IPHONEOS_DEPLOYMENT_TARGET=15.0 \
+            COMPILER_INDEX_STORE_ENABLE=NO build 2>&1 | tail -n 60
+          ls build/sim/Build/Products/Release-iphonesimulator/
+
+      - name: Boot simulator and install app
+        run: |
+          UDID=$(xcrun simctl list devices available | grep -m1 "iPhone" | sed -E 's/.*\(([0-9A-Fa-f-]{36})\).*/\1/')
+          echo "Simulator: $UDID"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" build/sim/Build/Products/Release-iphonesimulator/App.app
+          echo "$UDID" > build/sim-udid.txt
+
+      - name: Run proof driver
+        run: |
+          export PATH="$PATH:$HOME/.local/bin"
+          UDID=$(cat build/sim-udid.txt)
+          # Normal launch (like a real phone), never a test-harness launch.
+          xcrun simctl launch --terminate-running-process "$UDID" com.dtgfsocial.app
+          sleep 5
+          if [ "${{ inputs.mode }}" = "restore" ]; then
+            python3 iap_restore_driver.py --udid "$UDID"
+          else
+            python3 iap_proof_driver.py --udid "$UDID"
+          fi
+
+      - name: Upload proof artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: iap-proof-${{ inputs.mode }}-${{ github.run_number }}
+          path: build/proof/**
+          if-no-files-found: warn
