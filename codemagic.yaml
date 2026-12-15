@@ -292,6 +292,20 @@ workflows:
     scripts:
       - name: Install dependencies
         script: npm ci
+      - name: Point proof build at www host
+        script: |
+          # Apex dtgfsocial.com hangs from the iOS network stack on CI
+          # networks (zero edge/origin requests; builds 7-15, Dec 15
+          # 2026) while www.dtgfsocial.com loads and redirects to apex
+          # fine in the same simulator (build 15 Safari shot). Proof
+          # build only — production binary keeps the apex URL.
+          python3 - <<'PY'
+          import json
+          c = json.load(open('capacitor.config.json'))
+          c['server']['url'] = 'https://www.dtgfsocial.com'
+          json.dump(c, open('capacitor.config.json','w'), indent=2)
+          print('server.url ->', c['server']['url'])
+          PY
       - name: Capacitor sync
         script: npx cap sync ios
       - name: Install idb
@@ -345,16 +359,6 @@ workflows:
           xcrun simctl bootstatus "$UDID" -b
           xcrun simctl install "$UDID" build/sim/Build/Products/Release-iphonesimulator/App.app
           echo "$UDID" > build/sim-udid.txt
-      - name: Sim network discriminator (Safari)
-        script: |
-          UDID=$(cat build/sim-udid.txt)
-          mkdir -p build/proof
-          for site in www.dtgfsocial.com dtgfbins.com; do
-            xcrun simctl openurl "$UDID" "https://$site" || true
-            sleep 12
-            xcrun simctl io "$UDID" screenshot "build/proof/safari-$site.png" || true
-            echo "shot safari-$site done"
-          done
       - name: Run sandbox purchase proof
         script: |
           export PATH="$PATH:$HOME/.local/bin"
